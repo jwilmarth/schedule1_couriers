@@ -57,6 +57,8 @@ namespace Couriers
             Step("Hotkey", Hotkey);
         }
 
+        public override void OnLateUpdate() => Step("Vehicle lock", CourierManager.LockVehicles);
+
         public override void OnGUI() => Step("Window drawing", CourierWindow.OnGUI);
         public override void OnApplicationQuit() => Step("Final save", Store.FlushNow);
 

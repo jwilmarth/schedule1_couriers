@@ -106,7 +106,7 @@ namespace Couriers
                 var move = PlayerSingleton<PlayerMovement>.Instance;
                 if (move != null) move.CanMove = enabled;
                 var inv = PlayerSingleton<PlayerInventory>.Instance;
-                if (inv != null) inv.SetInventoryEnabled(enabled);
+                if (inv != null) inv.SetEquippingEnabled(enabled); // not SetInventoryEnabled: that dropped the hotbar selection
             }
             catch (Exception e) { Mod.Log.Warning($"Could not change player controls: {e.Message}"); }
         }

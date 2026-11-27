@@ -198,6 +198,40 @@ namespace Couriers
 
         static float _nextEnforce;
         static readonly HashSet<string> _missingWarned = new();
+        static float _restoreViewUntil = -1f;
+
+        /// <summary>
+        /// Runs after the game's update each frame: turns a courier vehicle's "enter" prompt into a label so it can't
+        /// be entered, and after being put out of one, makes sure the player's hands and body are visible again.
+        /// </summary>
+        public static void LockVehicles()
+        {
+            if (Store.Data == null) return;
+            foreach (var c in Store.Data.Couriers)
+            {
+                var v = FindVehicle(c.VehicleGuid);
+                var io = v != null ? v.intObj : null;
+                if (io == null) continue;
+                io.SetMessage($"Courier ({c.HandlerName})");
+                io.SetInteractableState(Il2CppScheduleOne.Interaction.InteractableObject.EInteractableState.Label);
+            }
+            if (_restoreViewUntil > 0)
+            {
+                var player = Il2CppScheduleOne.PlayerScripts.Player.Local;
+                if (player != null && !player.IsInVehicle)
+                {
+                    try { PlayerSingleton<Il2CppScheduleOne.PlayerScripts.PlayerInventory>.Instance?.SetViewmodelVisible(true); } catch { }
+                    try { player.SetVisible(true); } catch { }
+                    try { player.ApplyThirdPersonMeshVisibility(); } catch { }
+                }
+                if (Time.unscaledTime > _restoreViewUntil) _restoreViewUntil = -1f;
+            }
+        }
+
+        static void UnlockVehicle(LandVehicle v)
+        {
+            try { v?.intObj?.SetInteractableState(Il2CppScheduleOne.Interaction.InteractableObject.EInteractableState.Default); } catch { }
+        }
 
         public static void Tick()
         {
@@ -215,8 +249,18 @@ namespace Couriers
                     continue;
                 }
 
-                // You can't use a courier vehicle: if you get in, you're put back out.
-                try { if (v.LocalPlayerIsDriver || v.IsOccupied && v.localPlayerSeat != null) { v.ExitVehicle(); Mod.Msg("That vehicle is working as a courier."); } } catch { }
+                // You can't use a courier vehicle: its "enter" prompt is replaced (see LockVehicles); if you still get
+                // in, you're put back out and your model and hands are shown again.
+                try
+                {
+                    if (v.LocalPlayerIsDriver || v.IsOccupied && v.localPlayerSeat != null)
+                    {
+                        v.ExitVehicle();
+                        _restoreViewUntil = Time.unscaledTime + 1.5f;
+                        Mod.Msg("That vehicle is working as a courier.");
+                    }
+                }
+                catch { }
 
                 if (enforce)
                 {
@@ -312,6 +356,7 @@ namespace Couriers
         public static void Unassign(Courier c)
         {
             var v = FindVehicle(c.VehicleGuid);
+            UnlockVehicle(v);
             if (v != null && (c.IsHidden || c.State == CourierState.AtDestination))
             {
                 if (!TryPark(v, c.Origin))
