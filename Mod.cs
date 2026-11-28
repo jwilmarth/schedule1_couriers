@@ -21,6 +21,8 @@ namespace Couriers
         public static MelonLogger.Instance Log;
         static MelonPreferences_Entry<float> _speed;
         public static float MetresPerGameMinute => _speed?.Value ?? 20f;
+        static MelonPreferences_Entry<bool> _flip;
+        public static bool FlipParking => _flip?.Value ?? true;
 
         public override void OnInitializeMelon()
         {
@@ -28,6 +30,8 @@ namespace Couriers
             var cat = MelonPreferences.CreateCategory("Couriers", "Couriers");
             _speed = cat.CreateEntry("TravelMetresPerGameMinute", 20f, "Travel speed",
                 "Virtual travel speed in metres per game minute (trip time = distance / speed, 15-240 min).");
+            _flip = cat.CreateEntry("FlipDockParking", true, "Flip dock parking",
+                "Park courier vehicles the opposite way round from the dock spot's default (doors out, for the handlers).");
             var built = File.GetLastWriteTime(typeof(Mod).Assembly.Location);
             Log.Msg($"Build from {built:yyyy-MM-dd HH:mm}. F11 or the phone's Couriers app opens the window.");
         }

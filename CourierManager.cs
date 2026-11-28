@@ -216,7 +216,9 @@ namespace Couriers
             var spot = lot.ParkingSpots[idx];
             v.SetVisible(true);
             Freeze(v, false);
-            v.Park(null, new ParkData(lot.GUID, idx, spot.Alignment), true);
+            var align = spot.Alignment;
+            if (Mod.FlipParking) align = align == EParkingAlignment.FrontToKerb ? EParkingAlignment.RearToKerb : EParkingAlignment.FrontToKerb;
+            v.Park(null, new ParkData(lot.GUID, idx, align), true);
             return true;
         }
 
