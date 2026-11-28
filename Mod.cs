@@ -52,6 +52,7 @@ namespace Couriers
             Step("Clock", CourierManager.TickClock);
             Step("Couriers", CourierManager.Tick);
             Step("Dock orientation", Orientation.Tick);
+            Step("Handler visibility", CourierManager.KeepReturnedHandlersVisible);
             Step("Save writing", Store.Tick);
             Step("Phone icon", PhoneIcon.Update);
             Step("Window", CourierWindow.Update);

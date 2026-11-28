@@ -131,21 +131,24 @@ namespace Couriers
         /// <summary>Which owned dock this vehicle is parked in, if any.</summary>
         public static DockRef DockOf(LandVehicle v)
         {
-            // The dock's occupant field can be empty or stale right after the mod parks a vehicle (e.g. after
-            // Unassign), so also accept a vehicle parked in the dock's lot or listed in one of its spots.
-            var lot = v.isParked ? v.CurrentParkingLot : null;
+            // By where the vehicle actually is: the dock whose parking spot is nearest, within a few metres. The game's
+            // occupant / parking records can be stale after the mod moves a vehicle (one still pointed at the
+            // destination dock after a trip home).
+            var pos = v.transform.position;
+            DockRef best = null; float bestD = 6f * 6f;
             foreach (var (r, d) in AllDocks())
             {
-                var occ = d.DynamicOccupant;
-                if (occ != null && occ.Pointer == v.Pointer) return r;
-                var parking = d.Parking;
-                if (parking == null) continue;
-                if (lot != null && lot.Pointer == parking.Pointer) return r;
-                var spots = parking.ParkingSpots;
+                var spots = d.Parking?.ParkingSpots;
                 for (int i = 0; spots != null && i < spots.Count; i++)
-                    if (spots[i]?.OccupantVehicle != null && spots[i].OccupantVehicle.Pointer == v.Pointer) return r;
+                {
+                    var p = spots[i]?.AlignmentPoint != null ? spots[i].AlignmentPoint.position : spots[i]?.transform.position;
+                    if (p == null) continue;
+                    // the alignment point is at the dock edge; the vehicle's centre is about half a length away
+                    float dist = Mathf.Max(0f, Vector3.Distance(pos, p.Value) - 3f);
+                    if (dist * dist < bestD) { bestD = dist * dist; best = r; }
+                }
             }
-            return null;
+            return best;
         }
 
         public static bool IsCourierVehicle(LandVehicle v) => Store.Data != null && Store.Data.Couriers.Exists(c => c.VehicleGuid == v.GUID.ToString());
@@ -233,7 +236,51 @@ namespace Couriers
             v.SetVisible(true);
             Freeze(v, false);
             v.Park(null, new ParkData(lot.GUID, idx, align), true);
+            FixWheels(v, "parked");
+            _wheelChecks[v.Pointer] = Time.unscaledTime + 5f; // and again over the next few seconds
             return true;
+        }
+
+        static readonly Dictionary<IntPtr, float> _wheelChecks = new();
+
+        /// <summary>
+        /// After being hidden far away, the wheel models can be left behind (the vehicle shows without wheels until the
+        /// game next updates them, e.g. when you get in). Put each wheel model back at its wheel's pose and make sure
+        /// it's drawn.
+        /// </summary>
+        static void FixWheels(LandVehicle v, string when)
+        {
+            var wheels = v.wheels;
+            int moved = 0, shown = 0;
+            for (int i = 0; wheels != null && i < wheels.Count; i++)
+            {
+                var w = wheels[i];
+                if (w == null || w.wheelModel == null) continue;
+                try
+                {
+                    Vector3 target; Quaternion rot;
+                    if (w.wheelCollider != null) w.wheelCollider.GetWorldPose(out target, out rot);
+                    else { target = w.transform.position; rot = w.wheelModel.rotation; }
+                    if (Vector3.Distance(w.wheelModel.position, target) > 0.75f)
+                    {
+                        w.wheelModel.position = target;
+                        moved++;
+                    }
+                    foreach (var r in w.wheelModel.GetComponentsInChildren<Renderer>(true))
+                        if (r != null && !r.enabled) { r.enabled = true; shown++; }
+                    if (!w.wheelModel.gameObject.activeSelf) { w.wheelModel.gameObject.SetActive(true); shown++; }
+                }
+                catch (Exception e) { Mod.Trace($"wheel fix failed: {e.Message}"); }
+            }
+            if (moved + shown > 0) Mod.Log.Msg($"Fixed {v.VehicleName}'s wheels ({when}): {moved} moved back, {shown} made visible");
+        }
+
+        /// <summary>Wheel checks for a few seconds after parking, and once a second for parked courier vehicles.</summary>
+        static void CheckWheels(Courier c, LandVehicle v, bool enforce)
+        {
+            if (c.IsHidden) return;
+            bool recent = _wheelChecks.TryGetValue(v.Pointer, out var until) && Time.unscaledTime < until;
+            if (recent || enforce) FixWheels(v, recent ? "after parking" : "parked check");
         }
 
         /// <summary>
@@ -365,9 +412,11 @@ namespace Couriers
                         CheckPay(c, v, h);
                         parkedUnpaid = c.Unpaid && c.State == CourierState.AtOrigin;
                         if (!parkedUnpaid) KeepOffDuty(h);
+                        else if (!h.isVisible) h.SetVisible(true); // out of the vehicle: make sure they're drawn
                     }
                     if (c.IsHidden && !IsHiddenNow(c, v)) Hide(c, v); // e.g. after loading a save
                 }
+                CheckWheels(c, v, enforce);
 
                 switch (c.State)
                 {
@@ -609,8 +658,33 @@ namespace Couriers
                 h.SetIdle(false);
                 // Not AssignProperty: they are still registered there, and calling it again added them to the
                 // property's employee list a second time.
+                _showUntil[h.GUID.ToString()] = Time.unscaledTime + 10f;
             }
             catch (Exception e) { Mod.Log.Warning($"Could not return handler: {e.Message}"); }
+        }
+
+        static readonly Dictionary<string, float> _showUntil = new();
+
+        /// <summary>
+        /// For a few seconds after a handler gets out, keep making sure they're drawn: once they stayed invisible until
+        /// something made the game redraw them. Called every frame from the mod's update.
+        /// </summary>
+        public static void KeepReturnedHandlersVisible()
+        {
+            if (_showUntil.Count == 0) return;
+            foreach (var guid in new List<string>(_showUntil.Keys))
+            {
+                if (Time.unscaledTime > _showUntil[guid]) { _showUntil.Remove(guid); continue; }
+                var h = FindHandler(guid);
+                if (h == null || IsCourierHandler(h) && !(Store.Data.Couriers.Find(c => c.HandlerGuid == guid) is { Unpaid: true, State: CourierState.AtOrigin })) continue;
+                try
+                {
+                    if (!h.isVisible) { h.SetVisible(true); Mod.Trace($"{h.FullName} was invisible after getting out: shown again"); }
+                    var av = h.Avatar;
+                    if (av != null && !av.gameObject.activeSelf) { av.gameObject.SetActive(true); Mod.Trace($"{h.FullName}'s model was switched off: switched on"); }
+                }
+                catch { }
+            }
         }
 
         /// <summary>Swap the courier's handler: the old one goes back to work, the new one rides along.</summary>
