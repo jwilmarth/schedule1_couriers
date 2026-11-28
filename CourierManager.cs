@@ -131,10 +131,19 @@ namespace Couriers
         /// <summary>Which owned dock this vehicle is parked in, if any.</summary>
         public static DockRef DockOf(LandVehicle v)
         {
+            // The dock's occupant field can be empty or stale right after the mod parks a vehicle (e.g. after
+            // Unassign), so also accept a vehicle parked in the dock's lot or listed in one of its spots.
+            var lot = v.isParked ? v.CurrentParkingLot : null;
             foreach (var (r, d) in AllDocks())
             {
                 var occ = d.DynamicOccupant;
                 if (occ != null && occ.Pointer == v.Pointer) return r;
+                var parking = d.Parking;
+                if (parking == null) continue;
+                if (lot != null && lot.Pointer == parking.Pointer) return r;
+                var spots = parking.ParkingSpots;
+                for (int i = 0; spots != null && i < spots.Count; i++)
+                    if (spots[i]?.OccupantVehicle != null && spots[i].OccupantVehicle.Pointer == v.Pointer) return r;
             }
             return null;
         }
