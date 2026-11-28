@@ -161,9 +161,23 @@ namespace Couriers
                 if (GUILayout.Button("-15", O(W(40), H(24)))) { c.WaitMinutes = Math.Max(15, c.WaitMinutes - 15); Store.MarkDirty(); }
                 GUILayout.Label($"wait {c.WaitMinutes}m", O(W(80)));
                 if (GUILayout.Button("+15", O(W(40), H(24)))) { c.WaitMinutes = Math.Min(24 * 60, c.WaitMinutes + 15); Store.MarkDirty(); }
-                if (GUILayout.Button("Stop", O(W(70), H(24)))) { CourierManager.Unassign(c); _message = $"Stopped {c.VehicleName}; the vehicle is back at {CourierManager.DockLabel(c.Origin)}."; }
                 GUILayout.EndHorizontal();
-                GUILayout.Label("      " + CourierManager.Describe(c), O());
+                GUILayout.BeginHorizontal(O());
+                GUILayout.Label("      " + CourierManager.Describe(c), O(W(560)));
+                if (GUILayout.Button("Change handler", O(W(130), H(24))))
+                {
+                    var nh = _handlerGuid != null ? CourierManager.FindHandler(_handlerGuid) : null;
+                    string old = c.HandlerName;
+                    var err = CourierManager.ChangeHandler(c, nh);
+                    _message = err ?? $"{old} is back at work; {c.HandlerName} now rides with the {c.VehicleName}.";
+                    if (err == null) _handlerGuid = null;
+                }
+                if (GUILayout.Button("Unassign", O(W(100), H(24))))
+                {
+                    CourierManager.Unassign(c);
+                    _message = $"Unassigned: the {c.VehicleName} is back at {CourierManager.DockLabel(c.Origin)} and yours again; {c.HandlerName} is back at work.";
+                }
+                GUILayout.EndHorizontal();
             }
         }
 
@@ -194,7 +208,7 @@ namespace Couriers
             }
 
             // 2) a handler
-            GUILayout.Label("2. Handler to put on courier duty:", O());
+            GUILayout.Label("2. Handler to put on courier duty (or pick one, then Change handler above):", O());
             var handlers = CourierManager.AllHandlers().Where(h => !CourierManager.IsCourierHandler(h)).ToList();
             if (handlers.Count == 0) GUILayout.Label("   No free handlers. Hire one first.", O());
             int perRow = 3, n = 0;

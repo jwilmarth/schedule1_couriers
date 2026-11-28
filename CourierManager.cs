@@ -394,21 +394,41 @@ namespace Couriers
                     if (entry != null) v.SetTransform(entry.position + Vector3.up * 0.5f, entry.rotation);
                 }
             }
-            var h = FindHandler(c.HandlerGuid);
-            if (h != null)
-            {
-                try
-                {
-                    h.SetVisible(true);
-                    h.SetIdle(false);
-                    var prop = h.AssignedProperty;
-                    if (prop != null) h.AssignProperty(prop, true); // back to their spot at the property
-                }
-                catch (Exception e) { Mod.Log.Warning($"Could not return handler: {e.Message}"); }
-            }
+            ReturnHandler(FindHandler(c.HandlerGuid));
             Store.Data.Couriers.Remove(c);
             Store.MarkDirty();
             Mod.Trace($"courier {c.Id} unassigned");
+        }
+
+        /// <summary>The handler goes back to work as a normal employee at their property.</summary>
+        static void ReturnHandler(Employee h)
+        {
+            if (h == null) return;
+            try
+            {
+                h.SetVisible(true);
+                h.SetIdle(false);
+                var prop = h.AssignedProperty;
+                if (prop != null) h.AssignProperty(prop, true); // back to their spot at the property
+            }
+            catch (Exception e) { Mod.Log.Warning($"Could not return handler: {e.Message}"); }
+        }
+
+        /// <summary>Swap the courier's handler: the old one goes back to work, the new one rides along.</summary>
+        public static string ChangeHandler(Courier c, Packager h)
+        {
+            if (h == null) return "Pick the new handler in step 2 first.";
+            if (h.GUID.ToString() == c.HandlerGuid) return $"{NameOf(h)} is already this courier's handler.";
+            if (IsCourierHandler(h)) return $"{NameOf(h)} is already a courier.";
+            var old = FindHandler(c.HandlerGuid);
+            string oldName = c.HandlerName;
+            ReturnHandler(old);
+            c.HandlerGuid = h.GUID.ToString();
+            c.HandlerName = NameOf(h);
+            KeepOffDuty(h);
+            Store.MarkDirty();
+            Mod.Trace($"courier {c.Id} handler changed: {oldName} -> {c.HandlerName}");
+            return null;
         }
 
         public static string Describe(Courier c)

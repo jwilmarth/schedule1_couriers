@@ -13,7 +13,9 @@ Recommended alongside: [schedule1_logistics](https://github.com/jwilmarth/schedu
   - Lists your couriers with their route, wait time (adjustable in 15-minute steps) and what they're doing.
   - **New courier:** pick a vehicle you own that's parked in one of your loading docks (that dock becomes the origin),
     a handler, a destination dock and the wait time.
-  - **Stop:** the vehicle returns to its origin dock (or next to it if the dock is busy) and is yours again; the handler
+  - **Change handler:** pick another handler in step 2, then press it on the courier: the old handler goes back to
+    work and the new one rides along.
+  - **Unassign:** the vehicle returns to its origin dock (or next to it if the dock is busy) and is yours again; the handler
     goes back to work at their property.
 - **The cycle:** wait at the origin (handlers load) -> leave -> travel -> park at the destination dock, or wait out of
   sight while it's busy -> wait (handlers unload) -> travel back -> repeat. Leftover cargo rides along.
@@ -44,7 +46,7 @@ clipboard assignment.
 5. Park something else in the destination dock and check the courier waits, then arrives once it's free.
 6. Try to drive the courier vehicle (you should be put back out).
 7. Save and reload mid-trip; the courier should continue.
-8. **Stop** the courier: vehicle back at the origin dock, handler back to work.
+8. **Unassign** the courier: vehicle back at the origin dock, handler back to work.
 
 The log (`MelonLoader\Latest.log`) shows `[trace]` lines for each departure, arrival and wait.
 
