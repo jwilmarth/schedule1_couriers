@@ -174,7 +174,27 @@ namespace Couriers
             Freeze(v, true);
             v.SetTransform(HiddenPosition(c), Quaternion.identity);
             v.SetVisible(false);
+            ReleaseDocks(v);
         }
+
+        /// <summary>Clear any dock or parking spot that still lists this vehicle (e.g. after it was hidden).</summary>
+        static void ReleaseDocks(LandVehicle v)
+        {
+            foreach (var (_, dock) in AllDocks())
+            {
+                try
+                {
+                    if (dock.DynamicOccupant != null && dock.DynamicOccupant.Pointer == v.Pointer) dock.SetOccupant(null);
+                    if (dock.StaticOccupant != null && dock.StaticOccupant.Pointer == v.Pointer) dock.SetStaticOccupant(null);
+                    var spots = dock.Parking?.ParkingSpots;
+                    for (int i = 0; spots != null && i < spots.Count; i++)
+                        if (spots[i]?.OccupantVehicle != null && spots[i].OccupantVehicle.Pointer == v.Pointer) spots[i].SetOccupant(null);
+                }
+                catch { }
+            }
+        }
+
+        static bool IsSelfOrNone(LandVehicle occ, LandVehicle v) => occ == null || occ.Pointer == v.Pointer;
 
         static bool IsHiddenNow(Courier c, LandVehicle v) => (v.transform.position - HiddenPosition(c)).sqrMagnitude < 25f;
 
@@ -182,11 +202,17 @@ namespace Couriers
         static bool TryPark(LandVehicle v, DockRef r)
         {
             var dock = FindDock(r);
-            if (dock == null || dock.IsInUse) return false;
+            if (dock == null) return false;
+            // the dock may still list this same vehicle (stale after hiding / loading): that doesn't count as busy
+            if (dock.IsInUse && !(IsSelfOrNone(dock.DynamicOccupant, v) && IsSelfOrNone(dock.StaticOccupant, v))) return false;
             var lot = dock.Parking;
             if (lot == null) return false;
-            int idx = lot.GetRandomFreeSpotIndex();
+            int idx = -1;
+            for (int i = 0; i < lot.ParkingSpots.Count; i++)
+                if (lot.ParkingSpots[i]?.OccupantVehicle != null && lot.ParkingSpots[i].OccupantVehicle.Pointer == v.Pointer) { idx = i; break; }
+            if (idx < 0) idx = lot.GetRandomFreeSpotIndex();
             if (idx < 0 || idx >= lot.ParkingSpots.Count) return false;
+            if (v.isParked) { try { v.ExitPark(false); } catch { } }
             var spot = lot.ParkingSpots[idx];
             v.SetVisible(true);
             Freeze(v, false);

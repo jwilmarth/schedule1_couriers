@@ -58,7 +58,6 @@ namespace Couriers
         public static SaveFile Data;      // null when no save is loaded
         public static string SaveFolder;
         static string _file;
-        static float _writeAt = -1f;
 
         static readonly JsonSerializerOptions Json = new()
         {
@@ -82,8 +81,9 @@ namespace Couriers
         {
             if (string.IsNullOrEmpty(folder)) folder = null;
             if (string.Equals(folder, SaveFolder, StringComparison.OrdinalIgnoreCase)) return false;
-            FlushNow();
+            CheckGameSaved(); // a save that finished in the same frame as quitting to the menu
             SaveFolder = folder;
+            _lastSince = -1f; _wasSaving = false;
             if (folder == null) { Data = null; _file = null; return true; }
             _file = Path.Combine(Dir, KeyFor(folder) + ".json");
             try
@@ -102,17 +102,32 @@ namespace Couriers
             return true;
         }
 
-        public static void MarkDirty() => _writeAt = UnityEngine.Time.unscaledTime + 1f;
+        // Courier state is written only when the game itself saves, so it always matches the world in the save file
+        // (where the vehicles and handlers are). Changes since the last game save are dropped on reload, like the
+        // rest of the game.
+        public static void MarkDirty() { }
 
-        public static void Tick()
+        static bool _wasSaving;
+        static float _lastSince = -1f;
+
+        public static void Tick() => CheckGameSaved();
+
+        static void CheckGameSaved()
         {
-            if (_writeAt >= 0 && UnityEngine.Time.unscaledTime >= _writeAt) FlushNow();
+            if (Data == null) return;
+            var sm = Il2CppScheduleOne.DevUtilities.PersistentSingleton<Il2CppScheduleOne.Persistence.SaveManager>.Instance;
+            if (sm == null) return;
+            bool saving = sm.IsSaving;
+            float since = sm.SecondsSinceLastSave;
+            bool finished = _wasSaving && !saving;
+            bool reset = !saving && _lastSince >= 0 && since + 1f < _lastSince; // timer restarted without us seeing IsSaving
+            _wasSaving = saving;
+            _lastSince = since;
+            if (finished || reset) Write();
         }
 
-        public static void FlushNow()
+        static void Write()
         {
-            if (_writeAt < 0) return;
-            _writeAt = -1f;
             if (Data == null || _file == null) return;
             try
             {
@@ -120,6 +135,7 @@ namespace Couriers
                 var tmp = _file + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(Data, Json));
                 File.Move(tmp, _file, true);
+                Mod.Trace($"game saved: wrote {Data.Couriers.Count} courier(s)");
             }
             catch (Exception e) { Mod.Log.Error($"Could not write {_file}: {e.Message}"); }
         }

@@ -62,7 +62,7 @@ namespace Couriers
             Mod.Trace("couriers window closed");
             try { if (_exitDelegate != null) Il2CppScheduleOne.GameInput.DeregisterExitListener(_exitDelegate); } catch { }
             SetPlayerControl(true);
-            Store.FlushNow();
+
         }
 
         static void OnExit(Il2CppScheduleOne.ExitAction a)
