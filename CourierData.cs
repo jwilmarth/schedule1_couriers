@@ -42,6 +42,12 @@ namespace Couriers
         /// <summary>Park the other way round from the delivery vans at this end (set with the window's Turn round).</summary>
         public bool FlipAtOrigin { get; set; }
         public bool FlipAtDestination { get; set; }
+        /// <summary>Courier clock when the current trip started (to turn round part-way).</summary>
+        public long LegStart { get; set; }
+        /// <summary>Wages not paid: the courier heads home, parks, and the handler gets out until paid.</summary>
+        public bool Unpaid { get; set; }
+        /// <summary>Courier clock since which the handler has shown as not paid for today (-1: paid).</summary>
+        public long NotPaidSince { get; set; } = -1;
 
         [JsonIgnore] public bool IsHidden => State is CourierState.ToDestination or CourierState.WaitingAtDestination
                                                     or CourierState.ToOrigin or CourierState.WaitingAtOrigin;

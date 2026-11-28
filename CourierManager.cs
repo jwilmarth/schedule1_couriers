@@ -356,15 +356,23 @@ namespace Couriers
                 }
                 catch { }
 
+                bool parkedUnpaid = c.Unpaid && c.State == CourierState.AtOrigin; // handler is out, vehicle parked at home
                 if (enforce)
                 {
                     var h = FindHandler(c.HandlerGuid);
-                    if (h != null) KeepOffDuty(h);
+                    if (h != null)
+                    {
+                        CheckPay(c, v, h);
+                        parkedUnpaid = c.Unpaid && c.State == CourierState.AtOrigin;
+                        if (!parkedUnpaid) KeepOffDuty(h);
+                    }
                     if (c.IsHidden && !IsHiddenNow(c, v)) Hide(c, v); // e.g. after loading a save
                 }
 
                 switch (c.State)
                 {
+                    case CourierState.AtOrigin when parkedUnpaid:
+                        break; // stays home until paid
                     case CourierState.AtOrigin when now >= c.UntilMinute:
                         Depart(c, v, CourierState.ToDestination, c.Origin, c.Destination);
                         break;
@@ -387,6 +395,7 @@ namespace Couriers
         {
             Hide(c, v);
             c.State = travelling;
+            c.LegStart = Now;
             c.UntilMinute = Now + TravelMinutes(from, to);
             Store.MarkDirty();
             Mod.Trace($"courier {c.Id} left {DockLabel(from)} for {DockLabel(to)}, arriving in {c.UntilMinute - Now} min");
@@ -404,7 +413,12 @@ namespace Couriers
                 c.State = parked;
                 c.UntilMinute = Now + Math.Max(1, c.WaitMinutes);
                 Store.MarkDirty();
-                Mod.Trace($"courier {c.Id} parked at {DockLabel(dock)} for {c.WaitMinutes} min");
+                if (c.Unpaid && parked == CourierState.AtOrigin)
+                {
+                    ReturnHandler(FindHandler(c.HandlerGuid));
+                    Mod.Trace($"courier {c.Id} home at {DockLabel(dock)} unpaid: {c.HandlerName} got out");
+                }
+                else Mod.Trace($"courier {c.Id} parked at {DockLabel(dock)} for {c.WaitMinutes} min");
             }
             else if (c.State != waiting)
             {
@@ -412,6 +426,96 @@ namespace Couriers
                 Store.MarkDirty();
                 Mod.Trace($"courier {c.Id} waiting for {DockLabel(dock)} (busy)");
             }
+        }
+
+        // ---------------------------------------------------------------- pay
+
+        /// <summary>Game minutes a handler may show as unpaid before the mod pays from the locker / sends them home.</summary>
+        const int PayGraceMinutes = 30;
+
+        /// <summary>
+        /// Daily wages. The game normally pays employees from their home locker; a handler riding along may be skipped,
+        /// so if they still show as unpaid after a short grace the mod pays the wage from their locker itself. If the
+        /// locker can't cover it, the courier heads home, parks, and the handler gets out until paid (checked every
+        /// second, so adding cash to the locker gets them going again).
+        /// </summary>
+        static void CheckPay(Courier c, LandVehicle v, Packager h)
+        {
+            long now = Now;
+            if (h.PaidForToday)
+            {
+                c.NotPaidSince = -1;
+                if (c.Unpaid) Resume(c, h);
+                return;
+            }
+            if (c.NotPaidSince < 0) { c.NotPaidSince = now; Store.MarkDirty(); return; }
+            if (now - c.NotPaidSince < PayGraceMinutes) return;
+            if (TryPayFromLocker(h))
+            {
+                c.NotPaidSince = -1;
+                Mod.Trace($"courier {c.Id}: paid {c.HandlerName}'s wage from the locker");
+                if (c.Unpaid) Resume(c, h);
+                return;
+            }
+            if (!c.Unpaid) GoHomeUnpaid(c, v, h);
+        }
+
+        public static float LockerCash(Packager h)
+        {
+            try { var home = h.GetHome(); return home != null ? home.GetCashSum() : 0f; } catch { return 0f; }
+        }
+
+        static bool TryPayFromLocker(Packager h)
+        {
+            try
+            {
+                var home = h.GetHome();
+                if (home == null) return false;
+                float wage = h.DailyWage, before = home.GetCashSum();
+                if (before < wage) return false;
+                h.RemoveDailyWage();
+                if (home.GetCashSum() > before - wage + 0.01f) home.RemoveCash(wage); // in case that didn't take it from the locker
+                h.SetIsPaid();
+                return true;
+            }
+            catch (Exception e) { Mod.Log.Warning($"Paying {h.FullName} failed: {e.Message}"); return false; }
+        }
+
+        static void GoHomeUnpaid(Courier c, LandVehicle v, Packager h)
+        {
+            c.Unpaid = true;
+            Store.MarkDirty();
+            Mod.Log.Msg($"{c.HandlerName} hasn't been paid (not enough cash in their locker): the {c.VehicleName} is heading home to {DockLabel(c.Origin)}");
+            switch (c.State)
+            {
+                case CourierState.AtOrigin:
+                    ReturnHandler(h);
+                    Mod.Trace($"courier {c.Id} home at {DockLabel(c.Origin)} unpaid: {c.HandlerName} got out");
+                    break;
+                case CourierState.AtDestination:
+                case CourierState.WaitingAtDestination:
+                    Depart(c, v, CourierState.ToOrigin, c.Destination, c.Origin);
+                    break;
+                case CourierState.ToDestination: // turn round: back takes as long as it has driven so far
+                    long driven = Math.Max(5, Now - c.LegStart);
+                    c.State = CourierState.ToOrigin;
+                    c.LegStart = Now;
+                    c.UntilMinute = Now + driven;
+                    break;
+                // ToOrigin / WaitingAtOrigin: already on the way home
+            }
+        }
+
+        static void Resume(Courier c, Packager h)
+        {
+            c.Unpaid = false;
+            if (c.State == CourierState.AtOrigin)
+            {
+                KeepOffDuty(h);
+                c.UntilMinute = Now + Math.Max(1, c.WaitMinutes);
+            }
+            Store.MarkDirty();
+            Mod.Log.Msg($"{c.HandlerName} is paid: the {c.VehicleName} courier is back on duty");
         }
 
         /// <summary>
@@ -460,6 +564,7 @@ namespace Couriers
             if (IsCourierHandler(h)) return "That handler is already a courier.";
             if (origin == null) return "The vehicle must be parked in one of your loading docks.";
             if (dest == null || (dest.Property == origin.Property && dest.Index == origin.Index)) return "Pick a different destination dock.";
+            if (LockerCash(h) <= 0f) return $"{NameOf(h)} has no cash in their locker: put some in before making them a courier.";
             var c = new Courier
             {
                 VehicleGuid = v.GUID.ToString(), VehicleName = NameOf(v),
@@ -474,29 +579,24 @@ namespace Couriers
             return null;
         }
 
+        /// <summary>Unassign and Change handler only work while the courier is parked at its home (origin) dock.</summary>
+        static string NotHomeReason(Courier c) => c.State == CourierState.AtOrigin ? null
+            : $"Only while the {c.VehicleName} is parked at its home dock ({DockLabel(c.Origin)}). It's {Describe(c)}.";
+
         /// <summary>
-        /// Stop a courier: the vehicle goes back to its origin dock with its cargo (or next to it if the dock is busy)
-        /// and is the player's again; the handler returns to the property as a normal employee.
+        /// Stop a courier (only at its home dock): the vehicle stays parked there with its cargo and is the player's
+        /// again; the handler goes back to work as a normal employee.
         /// </summary>
-        public static void Unassign(Courier c)
+        public static string Unassign(Courier c)
         {
-            var v = FindVehicle(c.VehicleGuid);
-            UnlockVehicle(v);
-            if (v != null && (c.IsHidden || c.State == CourierState.AtDestination))
-            {
-                if (!TryPark(v, c.Origin, c.FlipAtOrigin))
-                {
-                    var dock = FindDock(c.Origin);
-                    var entry = dock?.Parking?.EntryPoint;
-                    v.SetVisible(true);
-                    Freeze(v, false);
-                    if (entry != null) v.SetTransform(entry.position + Vector3.up * 0.5f, entry.rotation);
-                }
-            }
+            var why = NotHomeReason(c);
+            if (why != null) return why;
+            UnlockVehicle(FindVehicle(c.VehicleGuid));
             ReturnHandler(FindHandler(c.HandlerGuid));
             Store.Data.Couriers.Remove(c);
             Store.MarkDirty();
             Mod.Trace($"courier {c.Id} unassigned");
+            return null;
         }
 
         /// <summary>The handler goes back to work as a normal employee at their property.</summary>
@@ -519,11 +619,16 @@ namespace Couriers
             if (h == null) return "Pick the new handler in step 2 first.";
             if (h.GUID.ToString() == c.HandlerGuid) return $"{NameOf(h)} is already this courier's handler.";
             if (IsCourierHandler(h)) return $"{NameOf(h)} is already a courier.";
+            var why = NotHomeReason(c);
+            if (why != null) return why;
+            if (LockerCash(h) <= 0f) return $"{NameOf(h)} has no cash in their locker: put some in first.";
             var old = FindHandler(c.HandlerGuid);
             string oldName = c.HandlerName;
             ReturnHandler(old);
             c.HandlerGuid = h.GUID.ToString();
             c.HandlerName = NameOf(h);
+            if (c.Unpaid) { c.Unpaid = false; c.UntilMinute = Now + Math.Max(1, c.WaitMinutes); } // pay is checked for the new handler
+            c.NotPaidSince = -1;
             KeepOffDuty(h);
             Store.MarkDirty();
             Mod.Trace($"courier {c.Id} handler changed: {oldName} -> {c.HandlerName}");
@@ -551,6 +656,10 @@ namespace Couriers
         public static string Describe(Courier c)
         {
             long left = Math.Max(0, c.UntilMinute - Now);
+            if (c.Unpaid)
+                return c.State == CourierState.AtOrigin
+                    ? $"UNPAID: parked at {DockLabel(c.Origin)}, {c.HandlerName} is out until their locker covers the wage"
+                    : $"UNPAID: heading home to {DockLabel(c.Origin)}" + (c.State == CourierState.ToOrigin ? $", {left} min" : " (dock busy)");
             return c.State switch
             {
                 CourierState.AtOrigin => $"loading at {DockLabel(c.Origin)}, leaves in {left} min",

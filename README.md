@@ -12,12 +12,12 @@ Recommended alongside: [schedule1_logistics](https://github.com/jwilmarth/schedu
 - **Couriers window:** F11, or the **Couriers** app on the phone.
   - Lists your couriers with their route, wait time (adjustable in 15-minute steps) and what they're doing.
   - **New courier:** pick a vehicle you own that's parked in one of your loading docks (that dock becomes the origin),
-    a handler, a destination dock and the wait time.
-  - **Change handler:** pick another handler in step 2, then press it on the courier: the old handler goes back to
-    work and the new one rides along.
+    a handler with cash in their locker (shown on each handler), a destination dock and the wait time.
+  - **Change handler** (only while parked at its home dock): pick another handler in step 2, then press it on the
+    courier: the old handler goes back to work and the new one rides along.
   - **Turn round:** while it's parked at a dock, park it the other way round there (remembered for that end).
-  - **Unassign:** the vehicle returns to its origin dock (or next to it if the dock is busy) and is yours again; the handler
-    goes back to work at their property.
+  - **Unassign** (only while parked at its home dock): the vehicle is yours again where it stands; the handler goes
+    back to work at their property.
 - **The cycle:** wait at the origin (handlers load) -> leave -> travel -> park at the destination dock, or wait out of
   sight while it's busy -> wait (handlers unload) -> travel back -> repeat. Leftover cargo rides along.
 - **Virtual travel:** while travelling or waiting for a dock, the vehicle is hidden and frozen far off the map; trip time
@@ -29,16 +29,20 @@ Recommended alongside: [schedule1_logistics](https://github.com/jwilmarth/schedu
   in `UserData\Couriers\dock_orientation.json`). **Turn round** overrides it per courier.
 - **Busy docks:** a dock counts as busy if the game lists it in use, a vehicle is in its detector, or any other vehicle
   is in the space the courier would take.
+- **Pay:** the handler's daily wage comes from their locker. If the game hasn't paid them 30 game minutes into the day,
+  the mod pays from the locker itself. If the locker can't cover it, the courier heads home (turning round if it's on
+  the way out), parks at its home dock, and the handler gets out; it carries on by itself once they're paid (put cash
+  in their locker). A handler with an empty locker can't be made a courier.
 - **The handler** is kept idle and out of sight while on duty (riding along).
 - **The vehicle** can't be driven: getting in puts you back out.
 - **Saving:** per save, in `UserData\Couriers\<steamid>_<SaveGame_N>.json`, written only when the game saves, so it
   always matches the world. Couriers set up or changed after the last game save are gone after a reload, like
   everything else.
 
-Not yet: daily pay from the locker and the unpaid behaviour, firing/unassign edge cases, map markers, real AI driving,
-clipboard assignment.
+Not yet: firing a courier's handler, map markers, real AI driving, clipboard assignment.
 
-**Before removing the mod**, stop all couriers: a courier vehicle that's travelling sits hidden far off the map.
+**Before removing the mod**, unassign all couriers (at their home docks): a courier vehicle that's travelling sits
+hidden far off the map.
 
 ## Testing checklist (use a test copy of your world)
 

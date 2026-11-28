@@ -176,8 +176,8 @@ namespace Couriers
                 }
                 if (GUILayout.Button("Unassign", O(W(100), H(24))))
                 {
-                    CourierManager.Unassign(c);
-                    _message = $"Unassigned: the {c.VehicleName} is back at {CourierManager.DockLabel(c.Origin)} and yours again; {c.HandlerName} is back at work.";
+                    var err = CourierManager.Unassign(c);
+                    _message = err ?? $"Unassigned: the {c.VehicleName} is yours again at {CourierManager.DockLabel(c.Origin)}; {c.HandlerName} is back at work.";
                 }
                 GUILayout.EndHorizontal();
             }
@@ -219,7 +219,9 @@ namespace Couriers
                 if (n % perRow == 0) GUILayout.BeginHorizontal(O());
                 bool sel = h.GUID.ToString() == _handlerGuid;
                 string where = h.AssignedProperty != null ? CourierManager.PropName(h.AssignedProperty) : "?";
-                if (GUILayout.Button($"{(sel ? "> " : "")}{CourierManager.NameOf(h)} ({where})", O(W(285), H(24)))) _handlerGuid = h.GUID.ToString();
+                float cash = CourierManager.LockerCash(h);
+                string pay = cash > 0 ? $"${cash:0} in locker" : "locker empty";
+                if (GUILayout.Button($"{(sel ? "> " : "")}{CourierManager.NameOf(h)} ({where}, {pay})", O(W(285), H(24)))) _handlerGuid = h.GUID.ToString();
                 n++;
                 if (n % perRow == 0) GUILayout.EndHorizontal();
             }
