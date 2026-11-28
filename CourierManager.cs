@@ -236,51 +236,104 @@ namespace Couriers
             v.SetVisible(true);
             Freeze(v, false);
             v.Park(null, new ParkData(lot.GUID, idx, align), true);
-            FixWheels(v, "parked");
-            _wheelChecks[v.Pointer] = Time.unscaledTime + 5f; // and again over the next few seconds
+            _wheelChecks[v.Pointer] = Time.unscaledTime + 5f; // wheel checks every frame for the next few seconds
             return true;
         }
 
         static readonly Dictionary<IntPtr, float> _wheelChecks = new();
+        static readonly HashSet<IntPtr> _guessedWheels = new(); // never record positions the mod only guessed
 
-        /// <summary>
-        /// After being hidden far away, the wheel models can be left behind (the vehicle shows without wheels until the
-        /// game next updates them, e.g. when you get in). Put each wheel model back at its wheel's pose and make sure
-        /// it's drawn.
-        /// </summary>
-        static void FixWheels(LandVehicle v, string when)
+        /// <summary>A wheel model more than this far from the vehicle has been left behind (e.g. at the hidden spot).</summary>
+        const float WheelLeftBehindMetres = 4f;
+
+        static bool WheelsLookRight(LandVehicle v)
         {
             var wheels = v.wheels;
-            int moved = 0, shown = 0;
-            for (int i = 0; wheels != null && i < wheels.Count; i++)
+            if (wheels == null || wheels.Count == 0) return false;
+            var centre = v.transform.position;
+            for (int i = 0; i < wheels.Count; i++)
+            {
+                var m = wheels[i]?.wheelModel;
+                if (m == null || Vector3.Distance(m.position, centre) > WheelLeftBehindMetres) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Record each wheel model's pose relative to the vehicle, once, while they look right.</summary>
+        static void CaptureWheels(Courier c, LandVehicle v)
+        {
+            if (c.WheelPoses != null && c.WheelPoses.Count == (v.wheels?.Count ?? 0)) return;
+            if (c.IsHidden || _guessedWheels.Contains(v.Pointer) || !WheelsLookRight(v)) return;
+            var t = v.transform;
+            var list = new List<float[]>();
+            var wheels = v.wheels;
+            for (int i = 0; i < wheels.Count; i++)
+            {
+                var m = wheels[i].wheelModel;
+                var p = t.InverseTransformPoint(m.position);
+                var q = Quaternion.Inverse(t.rotation) * m.rotation;
+                list.Add(new[] { p.x, p.y, p.z, q.x, q.y, q.z, q.w });
+            }
+            c.WheelPoses = list;
+            Store.MarkDirty();
+            Mod.Trace($"recorded {list.Count} wheel positions for the {c.VehicleName}");
+        }
+
+        /// <summary>
+        /// After a hidden trip the wheel models can be left behind far away (the vehicle shows without wheels until the
+        /// game next updates them, e.g. when you get in). Put any wheel that's far from the vehicle back where it was
+        /// recorded relative to the vehicle, and make sure it's drawn.
+        /// </summary>
+        static void FixWheels(Courier c, LandVehicle v, string when)
+        {
+            var wheels = v.wheels;
+            if (wheels == null) return;
+            var t = v.transform;
+            int moved = 0, shown = 0, guessed = 0;
+            for (int i = 0; i < wheels.Count; i++)
             {
                 var w = wheels[i];
-                if (w == null || w.wheelModel == null) continue;
+                var m = w?.wheelModel;
+                if (m == null) continue;
                 try
                 {
-                    Vector3 target; Quaternion rot;
-                    if (w.wheelCollider != null) w.wheelCollider.GetWorldPose(out target, out rot);
-                    else { target = w.transform.position; rot = w.wheelModel.rotation; }
-                    if (Vector3.Distance(w.wheelModel.position, target) > 0.75f)
+                    if (Vector3.Distance(m.position, t.position) > WheelLeftBehindMetres)
                     {
-                        w.wheelModel.position = target;
+                        if (c.WheelPoses != null && i < c.WheelPoses.Count && c.WheelPoses[i]?.Length == 7)
+                        {
+                            var a = c.WheelPoses[i];
+                            m.position = t.TransformPoint(new Vector3(a[0], a[1], a[2]));
+                            m.rotation = t.rotation * new Quaternion(a[3], a[4], a[5], a[6]);
+                        }
+                        else
+                        {
+                            // no recording yet: put it at the wheel collider's centre, facing along the vehicle
+                            var wc = w.wheelCollider;
+                            m.position = wc != null ? wc.transform.TransformPoint(wc.center) : w.transform.position;
+                            m.rotation = t.rotation;
+                            guessed++;
+                            _guessedWheels.Add(v.Pointer);
+                        }
                         moved++;
                     }
-                    foreach (var r in w.wheelModel.GetComponentsInChildren<Renderer>(true))
+                    foreach (var r in m.GetComponentsInChildren<Renderer>(true))
                         if (r != null && !r.enabled) { r.enabled = true; shown++; }
-                    if (!w.wheelModel.gameObject.activeSelf) { w.wheelModel.gameObject.SetActive(true); shown++; }
+                    if (!m.gameObject.activeSelf) { m.gameObject.SetActive(true); shown++; }
                 }
                 catch (Exception e) { Mod.Trace($"wheel fix failed: {e.Message}"); }
             }
-            if (moved + shown > 0) Mod.Log.Msg($"Fixed {v.VehicleName}'s wheels ({when}): {moved} moved back, {shown} made visible");
+            if (moved + shown > 0)
+                Mod.Log.Msg($"Fixed {v.VehicleName}'s wheels ({when}): {moved} moved back{(guessed > 0 ? $" ({guessed} approximately: no recorded positions yet)" : "")}, {shown} made visible");
         }
 
-        /// <summary>Wheel checks for a few seconds after parking, and once a second for parked courier vehicles.</summary>
+        /// <summary>Wheel checks every frame for a few seconds after parking, then once a second while parked.</summary>
         static void CheckWheels(Courier c, LandVehicle v, bool enforce)
         {
             if (c.IsHidden) return;
             bool recent = _wheelChecks.TryGetValue(v.Pointer, out var until) && Time.unscaledTime < until;
-            if (recent || enforce) FixWheels(v, recent ? "after parking" : "parked check");
+            if (!recent && !enforce) return;
+            FixWheels(c, v, recent ? "after parking" : "parked check");
+            CaptureWheels(c, v);
         }
 
         /// <summary>
@@ -622,6 +675,7 @@ namespace Couriers
                 State = CourierState.AtOrigin, UntilMinute = Now + waitMinutes,
             };
             Store.Data.Couriers.Add(c);
+            CaptureWheels(c, v); // parked by you: the wheels are right now
             Store.MarkDirty();
             KeepOffDuty(h);
             Mod.Trace($"courier {c.Id} assigned: {c.HandlerName} with {c.VehicleName}, {DockLabel(origin)} <-> {DockLabel(dest)}, wait {waitMinutes} min");

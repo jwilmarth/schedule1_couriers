@@ -48,6 +48,8 @@ namespace Couriers
         public bool Unpaid { get; set; }
         /// <summary>Courier clock since which the handler has shown as not paid for today (-1: paid).</summary>
         public long NotPaidSince { get; set; } = -1;
+        /// <summary>Each wheel model's pose relative to the vehicle (x,y,z, qx,qy,qz,qw), recorded while it looked right.</summary>
+        public List<float[]> WheelPoses { get; set; }
 
         [JsonIgnore] public bool IsHidden => State is CourierState.ToDestination or CourierState.WaitingAtDestination
                                                     or CourierState.ToOrigin or CourierState.WaitingAtOrigin;
