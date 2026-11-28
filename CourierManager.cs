@@ -111,7 +111,7 @@ namespace Couriers
                 for (int i = 0; emps != null && i < emps.Count; i++)
                 {
                     var h = emps[i]?.TryCast<Packager>();
-                    if (h != null) list.Add(h);
+                    if (h != null && !list.Exists(x => x.Pointer == h.Pointer)) list.Add(h);
                 }
             }
             return list;
@@ -265,6 +265,7 @@ namespace Couriers
             long now = Now;
             bool enforce = Time.unscaledTime >= _nextEnforce;
             if (enforce) _nextEnforce = Time.unscaledTime + 1f;
+            if (enforce) RepairDuplicateEmployees();
 
             foreach (var c in Store.Data.Couriers)
             {
@@ -342,6 +343,32 @@ namespace Couriers
         }
 
         /// <summary>While on courier duty the handler does no handler work and is out of sight (riding along).</summary>
+        /// <summary>
+        /// Repair: an earlier version re-registered returned handlers, listing them twice in their property's employee
+        /// list (shown twice, taking an extra slot, and saved twice). Keep the first entry and fix their index.
+        /// </summary>
+        public static void RepairDuplicateEmployees()
+        {
+            foreach (var p in Owned())
+            {
+                var emps = p.Employees;
+                if (emps == null || emps.Count < 2) continue;
+                var seen = new HashSet<IntPtr>();
+                for (int i = 0; i < emps.Count; i++)
+                {
+                    var e = emps[i];
+                    if (e == null) continue;
+                    if (seen.Add(e.Pointer)) continue;
+                    string name = e.FullName;
+                    emps.RemoveAt(i);
+                    i--;
+                    int first = emps.IndexOf(e);
+                    if (first >= 0) e._EmployeeIndex_k__BackingField = first;
+                    Mod.Log.Msg($"Removed a duplicate entry for {name} at {PropName(p)} (employee slot {first})");
+                }
+            }
+        }
+
         static void KeepOffDuty(Packager h)
         {
             try
@@ -408,8 +435,8 @@ namespace Couriers
             {
                 h.SetVisible(true);
                 h.SetIdle(false);
-                var prop = h.AssignedProperty;
-                if (prop != null) h.AssignProperty(prop, true); // back to their spot at the property
+                // Not AssignProperty: they are still registered there, and calling it again added them to the
+                // property's employee list a second time.
             }
             catch (Exception e) { Mod.Log.Warning($"Could not return handler: {e.Message}"); }
         }
