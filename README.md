@@ -23,7 +23,9 @@ Recommended alongside: [schedule1_logistics](https://github.com/jwilmarth/schedu
   sessions.
 - **The handler** is kept idle and out of sight while on duty (riding along).
 - **The vehicle** can't be driven: getting in puts you back out.
-- **Saving:** per save, in `UserData\Couriers\<steamid>_<SaveGame_N>.json`.
+- **Saving:** per save, in `UserData\Couriers\<steamid>_<SaveGame_N>.json`, written only when the game saves, so it
+  always matches the world. Couriers set up or changed after the last game save are gone after a reload, like
+  everything else.
 
 Not yet: daily pay from the locker and the unpaid behaviour, firing/unassign edge cases, map markers, real AI driving,
 clipboard assignment.
