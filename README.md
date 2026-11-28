@@ -24,8 +24,9 @@ Recommended alongside: [schedule1_logistics](https://github.com/jwilmarth/schedu
   is distance / speed (`TravelMetresPerGameMinute`, default 20, clamped to 15-240 game minutes).
 - **Time** is counted in game minutes by the mod (across midnights and sleeping) and saved, so trips continue across
   sessions.
-- **Parking direction:** the same way the game's delivery vans park at that dock (learned by watching parked vans,
-  saved in `UserData\Couriers\dock_orientation.json`); docks no van has used yet get the parking spot's default.
+- **Parking direction:** like the game's delivery vans: forwards at every dock except the Bungalow and the Storage
+  Unit, where they back in. A dock where a delivery van has been seen parked uses that van's direction instead (saved
+  in `UserData\Couriers\dock_orientation.json`). **Turn round** overrides it per courier.
 - **Busy docks:** a dock counts as busy if the game lists it in use, a vehicle is in its detector, or any other vehicle
   is in the space the courier would take.
 - **The handler** is kept idle and out of sight while on duty (riding along).

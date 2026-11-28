@@ -40,12 +40,16 @@ namespace Couriers
         public static EParkingAlignment Flip(EParkingAlignment a) =>
             a == EParkingAlignment.FrontToKerb ? EParkingAlignment.RearToKerb : EParkingAlignment.FrontToKerb;
 
-        public static EParkingAlignment For(ParkingLot lot, ParkingSpot spot)
+        // Delivery vans pull in forwards at every dock except these properties, where they back in.
+        static readonly HashSet<string> BackInProperties = new(StringComparer.OrdinalIgnoreCase) { "bungalow", "storageunit" };
+
+        public static EParkingAlignment For(string propertyCode, ParkingLot lot, ParkingSpot spot)
         {
             string key = lot.GUID.ToString();
             if (Learned.TryGetValue(key, out var name) && Enum.TryParse<EParkingAlignment>(name, out var a)) return a;
-            if (_logged.Add("default " + key)) Mod.Trace($"no delivery van seen at lot {key} yet: parking {spot.Alignment} (the spot's default)");
-            return spot.Alignment;
+            var rule = BackInProperties.Contains(propertyCode ?? "") ? EParkingAlignment.RearToKerb : EParkingAlignment.FrontToKerb;
+            if (_logged.Add("rule " + key)) Mod.Trace($"parking at {propertyCode}: {rule} (spot default {spot.Alignment})");
+            return rule;
         }
 
         /// <summary>Every 5 s: look at delivery vans parked at docks and remember the direction they used.</summary>

@@ -217,7 +217,7 @@ namespace Couriers
             if (idx < 0) idx = lot.GetRandomFreeSpotIndex();
             if (idx < 0 || idx >= lot.ParkingSpots.Count) return false;
             var spot = lot.ParkingSpots[idx];
-            var align = Orientation.For(lot, spot);
+            var align = Orientation.For(r.Property, lot, spot);
             if (flip) align = Orientation.Flip(align);
             if (IsBlocked(dock, v, spot, align)) return false;
             if (v.isParked) { try { v.ExitPark(false); } catch { } }
