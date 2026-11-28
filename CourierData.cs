@@ -39,6 +39,9 @@ namespace Couriers
         public CourierState State { get; set; } = CourierState.AtOrigin;
         /// <summary>Courier clock (game minutes) at which the current wait or trip ends.</summary>
         public long UntilMinute { get; set; }
+        /// <summary>Park the other way round from the delivery vans at this end (set with the window's Turn round).</summary>
+        public bool FlipAtOrigin { get; set; }
+        public bool FlipAtDestination { get; set; }
 
         [JsonIgnore] public bool IsHidden => State is CourierState.ToDestination or CourierState.WaitingAtDestination
                                                     or CourierState.ToOrigin or CourierState.WaitingAtOrigin;

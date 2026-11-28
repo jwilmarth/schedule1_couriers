@@ -198,8 +198,12 @@ namespace Couriers
 
         static bool IsHiddenNow(Courier c, LandVehicle v) => (v.transform.position - HiddenPosition(c)).sqrMagnitude < 25f;
 
-        /// <summary>Park the vehicle in the dock's parking spot. Returns false if the dock is busy.</summary>
-        static bool TryPark(LandVehicle v, DockRef r)
+        /// <summary>
+        /// Park the vehicle in the dock's parking spot, facing the way the game's delivery vans park there (see
+        /// Orientation), turned round if the player chose so for this courier and dock.
+        /// Returns false if the dock is busy: listed as in use by another vehicle, or physically blocked.
+        /// </summary>
+        static bool TryPark(LandVehicle v, DockRef r, bool flip)
         {
             var dock = FindDock(r);
             if (dock == null) return false;
@@ -212,14 +216,66 @@ namespace Couriers
                 if (lot.ParkingSpots[i]?.OccupantVehicle != null && lot.ParkingSpots[i].OccupantVehicle.Pointer == v.Pointer) { idx = i; break; }
             if (idx < 0) idx = lot.GetRandomFreeSpotIndex();
             if (idx < 0 || idx >= lot.ParkingSpots.Count) return false;
-            if (v.isParked) { try { v.ExitPark(false); } catch { } }
             var spot = lot.ParkingSpots[idx];
+            var align = Orientation.For(lot, spot);
+            if (flip) align = Orientation.Flip(align);
+            if (IsBlocked(dock, v, spot, align)) return false;
+            if (v.isParked) { try { v.ExitPark(false); } catch { } }
             v.SetVisible(true);
             Freeze(v, false);
-            var align = spot.Alignment;
-            if (Mod.FlipParking) align = align == EParkingAlignment.FrontToKerb ? EParkingAlignment.RearToKerb : EParkingAlignment.FrontToKerb;
             v.Park(null, new ParkData(lot.GUID, idx, align), true);
             return true;
+        }
+
+        /// <summary>
+        /// Physically blocked: another vehicle in the dock's vehicle detector, or another vehicle's collider inside the
+        /// space the courier vehicle would take (the dock can report free before a vehicle has fully left).
+        /// </summary>
+        static bool IsBlocked(LoadingDock dock, LandVehicle v, Il2CppScheduleOne.Map.ParkingSpot spot, EParkingAlignment align)
+        {
+            try
+            {
+                var list = dock.VehicleDetector?.vehicles;
+                for (int i = 0; list != null && i < list.Count; i++)
+                    if (list[i] != null && list[i].Pointer != v.Pointer) return true;
+            }
+            catch { }
+            try
+            {
+                var pose = v.GetAlignmentTransform(spot.AlignmentPoint, align);
+                var half = VehicleHalfExtents(v) + new Vector3(0.3f, 0f, 0.3f);
+                var centre = pose.Item1 + pose.Item2 * new Vector3(0f, half.y + 0.2f, 0f);
+                foreach (var col in Physics.OverlapBox(centre, half, pose.Item2, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    var other = col != null ? col.GetComponentInParent<LandVehicle>() : null;
+                    if (other != null && other.Pointer != v.Pointer) return true;
+                }
+            }
+            catch (Exception e) { Mod.Trace($"blocked check failed: {e.Message}"); }
+            return false;
+        }
+
+        static readonly Dictionary<IntPtr, Vector3> _extents = new();
+
+        /// <summary>Half size of the vehicle in its own axes, from its box colliders (cached).</summary>
+        static Vector3 VehicleHalfExtents(LandVehicle v)
+        {
+            if (_extents.TryGetValue(v.Pointer, out var e)) return e;
+            var t = v.transform;
+            Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            foreach (var bc in v.GetComponentsInChildren<BoxCollider>(true))
+            {
+                if (bc == null || bc.isTrigger) continue;
+                for (int i = 0; i < 8; i++)
+                {
+                    var sign = new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
+                    var local = t.InverseTransformPoint(bc.transform.TransformPoint(bc.center + Vector3.Scale(bc.size * 0.5f, sign)));
+                    min = Vector3.Min(min, local); max = Vector3.Max(max, local);
+                }
+            }
+            e = float.IsInfinity(min.x) ? new Vector3(1.1f, 1f, 2.5f) : (max - min) * 0.5f;
+            _extents[v.Pointer] = e;
+            return e;
         }
 
         // ---------------------------------------------------------------- the cycle
@@ -327,9 +383,14 @@ namespace Couriers
             Mod.Trace($"courier {c.Id} left {DockLabel(from)} for {DockLabel(to)}, arriving in {c.UntilMinute - Now} min");
         }
 
+        static float _nextParkTry;
+
         static void Arrive(Courier c, LandVehicle v, DockRef dock, CourierState parked, CourierState waiting)
         {
-            if (TryPark(v, dock))
+            if (c.State == waiting && Time.unscaledTime < _nextParkTry) return; // busy dock: try once a second
+            _nextParkTry = Time.unscaledTime + 1f;
+            bool flip = dock == c.Origin ? c.FlipAtOrigin : c.FlipAtDestination;
+            if (TryPark(v, dock, flip))
             {
                 c.State = parked;
                 c.UntilMinute = Now + Math.Max(1, c.WaitMinutes);
@@ -344,7 +405,6 @@ namespace Couriers
             }
         }
 
-        /// <summary>While on courier duty the handler does no handler work and is out of sight (riding along).</summary>
         /// <summary>
         /// Repair: an earlier version re-registered returned handlers, listing them twice in their property's employee
         /// list (shown twice, taking an extra slot, and saved twice). Keep the first entry and fix their index.
@@ -371,6 +431,7 @@ namespace Couriers
             }
         }
 
+        /// <summary>While on courier duty the handler does no handler work and is out of sight (riding along).</summary>
         static void KeepOffDuty(Packager h)
         {
             try
@@ -414,7 +475,7 @@ namespace Couriers
             UnlockVehicle(v);
             if (v != null && (c.IsHidden || c.State == CourierState.AtDestination))
             {
-                if (!TryPark(v, c.Origin))
+                if (!TryPark(v, c.Origin, c.FlipAtOrigin))
                 {
                     var dock = FindDock(c.Origin);
                     var entry = dock?.Parking?.EntryPoint;
@@ -457,6 +518,24 @@ namespace Couriers
             KeepOffDuty(h);
             Store.MarkDirty();
             Mod.Trace($"courier {c.Id} handler changed: {oldName} -> {c.HandlerName}");
+            return null;
+        }
+
+        /// <summary>Turn the courier round at the dock it's parked at (remembered for that end of the route).</summary>
+        public static string TurnRound(Courier c)
+        {
+            var v = FindVehicle(c.VehicleGuid);
+            if (v == null) return "Vehicle not found.";
+            bool atOrigin;
+            if (c.State == CourierState.AtOrigin) atOrigin = true;
+            else if (c.State == CourierState.AtDestination) atOrigin = false;
+            else return "Turn it round while it's parked at a dock.";
+            bool flip = !(atOrigin ? c.FlipAtOrigin : c.FlipAtDestination);
+            var dock = atOrigin ? c.Origin : c.Destination;
+            if (!TryPark(v, dock, flip)) return "Couldn't turn it round: something is in the way.";
+            if (atOrigin) c.FlipAtOrigin = flip; else c.FlipAtDestination = flip;
+            Store.MarkDirty();
+            Mod.Trace($"courier {c.Id} turned round at {DockLabel(dock)}");
             return null;
         }
 

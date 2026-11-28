@@ -15,6 +15,7 @@ Recommended alongside: [schedule1_logistics](https://github.com/jwilmarth/schedu
     a handler, a destination dock and the wait time.
   - **Change handler:** pick another handler in step 2, then press it on the courier: the old handler goes back to
     work and the new one rides along.
+  - **Turn round:** while it's parked at a dock, park it the other way round there (remembered for that end).
   - **Unassign:** the vehicle returns to its origin dock (or next to it if the dock is busy) and is yours again; the handler
     goes back to work at their property.
 - **The cycle:** wait at the origin (handlers load) -> leave -> travel -> park at the destination dock, or wait out of
@@ -23,6 +24,10 @@ Recommended alongside: [schedule1_logistics](https://github.com/jwilmarth/schedu
   is distance / speed (`TravelMetresPerGameMinute`, default 20, clamped to 15-240 game minutes).
 - **Time** is counted in game minutes by the mod (across midnights and sleeping) and saved, so trips continue across
   sessions.
+- **Parking direction:** the same way the game's delivery vans park at that dock (learned by watching parked vans,
+  saved in `UserData\Couriers\dock_orientation.json`); docks no van has used yet get the parking spot's default.
+- **Busy docks:** a dock counts as busy if the game lists it in use, a vehicle is in its detector, or any other vehicle
+  is in the space the courier would take.
 - **The handler** is kept idle and out of sight while on duty (riding along).
 - **The vehicle** can't be driven: getting in puts you back out.
 - **Saving:** per save, in `UserData\Couriers\<steamid>_<SaveGame_N>.json`, written only when the game saves, so it

@@ -163,7 +163,9 @@ namespace Couriers
                 if (GUILayout.Button("+15", O(W(40), H(24)))) { c.WaitMinutes = Math.Min(24 * 60, c.WaitMinutes + 15); Store.MarkDirty(); }
                 GUILayout.EndHorizontal();
                 GUILayout.BeginHorizontal(O());
-                GUILayout.Label("      " + CourierManager.Describe(c), O(W(560)));
+                GUILayout.Label("      " + CourierManager.Describe(c), O(W(450)));
+                if (GUILayout.Button("Turn round", O(W(105), H(24))))
+                    _message = CourierManager.TurnRound(c) ?? $"Turned the {c.VehicleName} round; it will park this way at this dock from now on.";
                 if (GUILayout.Button("Change handler", O(W(130), H(24))))
                 {
                     var nh = _handlerGuid != null ? CourierManager.FindHandler(_handlerGuid) : null;
